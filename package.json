@@ -1,16 +1,18 @@
 {
-  "name": "fincompass-server",
-  "version": "1.0.0",
-  "description": "FinCompass proxy server — скрывает API ключ",
+  "name": "fincompass",
+  "version": "2.1.0",
+  "description": "FinCompass: личные финансы с бюджетами, целями и прогнозом",
+  "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev":   "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "dotenv": "^16.4.5"
   },
   "engines": {
-    "node": ">=16.0.0"
+    "node": ">=20"
   }
 }

@@ -1,0 +1,65 @@
+/* Графики */
+[data-chart]{position:relative;min-width:0}
+.chart{display:block;max-width:100%}
+.donut{margin:0 auto}
+.chart-empty{display:grid;place-items:center;min-height:200px;margin:0;padding:16px;color:var(--t2);text-align:center}
+.chart-table{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.c-grid{stroke:var(--line);stroke-dasharray:2 5}
+.c-grid.zero{stroke-dasharray:none}
+.c-tick{fill:var(--t2);font:500 12px var(--fm);font-variant-numeric:tabular-nums}
+.c-hit{fill:transparent;transition:fill .15s}
+.c-col.hot .c-hit{fill:var(--acd)}
+.c-exp{fill:var(--ac)}
+.c-line{pointer-events:none}
+.c-inc{fill:none;stroke:var(--gr);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.c-area{fill:var(--gr);opacity:.07}
+.c-dot{fill:var(--gr);stroke:var(--card);stroke-width:2.5}
+.c-arc{fill:none;transition:opacity .16s}
+.c-ring:has(.hot) .c-arc:not(.hot){opacity:.35}
+.c-total{fill:var(--t);font-family:var(--fn);font-weight:700;letter-spacing:-.03em;word-spacing:-.22em}
+.c-sub{fill:var(--t2);font:400 12px var(--fm)}
+
+.hbars{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.hbars li{display:grid;grid-template-columns:minmax(96px,150px) minmax(0,1fr) minmax(84px,auto);align-items:center;gap:16px;min-height:40px;padding:0 8px;margin:0 -8px;border-radius:8px;transition:background-color .15s}
+.hbars li.hot{background:var(--acd)}
+.hb-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb-track{height:14px}
+.hb-track i{display:block;height:100%;border-radius:3px 6px 6px 3px;transform-origin:left}
+.hb-sum{font:600 14px var(--fn);word-spacing:-.22em;text-align:right;white-space:nowrap}
+@media (max-width:560px){
+  .hbars li{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:7px 8px}
+  .hb-track{grid-area:2/1/3/3;height:10px}
+}
+
+.chart-tip{position:fixed;left:0;top:0;z-index:60;padding:10px 13px;border:1px solid var(--line);border-radius:10px;background:var(--card2);color:var(--t);font-size:13px;line-height:1.55;white-space:nowrap;pointer-events:none;box-shadow:0 8px 24px rgb(0 0 0/.22)}
+.chart-tip b{display:block;font-weight:600}
+.chart-tip div{font-family:var(--fn);color:var(--t2)}
+.chart-tip[hidden]{display:none}
+
+/* Вход графиков */
+.chart-in .c-exp{transform-box:fill-box;transform-origin:bottom;animation:grow-y .38s cubic-bezier(.22,1,.36,1) calc(var(--i)*10ms) backwards}
+.chart-in .reveal{transform-origin:left;animation:grow-x .48s cubic-bezier(.4,0,.2,1) backwards}
+.chart-in .c-ring{transform-origin:100px 100px;animation:ring .46s cubic-bezier(.22,1,.36,1) backwards}
+.chart-in .hb-track i{animation:grow-x .38s cubic-bezier(.22,1,.36,1) calc(var(--i)*14ms) backwards}
+@keyframes grow-y{from{transform:scaleY(0)}}
+@keyframes grow-x{from{transform:scaleX(0)}}
+@keyframes ring{from{opacity:0;transform:rotate(-40deg) scale(.94)}}
+
+/* Подложка меню: оформление можно переопределить в app.css */
+:where(nav.has-pill){position:relative}
+:where(.nav-pill){position:absolute;z-index:0;border-radius:10px;background:var(--acd);pointer-events:none}
+nav.has-pill [aria-current]{background:none}
+nav.has-pill a{position:relative;z-index:1}
+
+/* Окна, уведомления, нажатия */
+dialog[open]{animation:pop .24s cubic-bezier(.22,1,.36,1)}
+dialog[open]::backdrop{animation:fade .2s ease-out}
+.toast{animation:pop .24s cubic-bezier(.22,1,.36,1)}
+@keyframes pop{from{opacity:0;transform:translateY(12px) scale(.985)}}
+@keyframes fade{from{opacity:0}}
+.btn{transition:transform .12s ease-out,background-color .16s,border-color .16s,color .16s}
+.btn:active{transform:scale(.97)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after,::backdrop{animation:none!important;transition:none!important}
+}
