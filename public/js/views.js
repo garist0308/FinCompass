@@ -98,12 +98,12 @@ function dashboard() {
     ${fc.value ? `<div class="fc-now"><p><span>${t('Уже потрачено', 'Spent so far')}</span><b>${percent((fc.spent / fc.value) * 100)}</b></p>${bar((fc.spent / fc.value) * 100, 'var(--ac2)')}</div>` : ''}
   </section>
   <div class="g2">
-    <section class="card lift"><div class="ch"><h2>${t('Динамика', 'Dynamics')}</h2>${seg('period', [1, 2, 3, 4, 5, 6, 12].map(n => (n === 12 ? [12, t('1г', '1y'), t('Год', 'Year')] : [n, t(`${n}м`, `${n}m`), t(`Месяцев: ${n}`, `Months: ${n}`)])), UI.period, t('Период', 'Period'))}</div>
+    <section class="card"><div class="ch"><h2>${t('Динамика', 'Dynamics')}</h2>${seg('period', [1, 2, 3, 4, 5, 6, 12].map(n => (n === 12 ? [12, t('1г', '1y'), t('Год', 'Year')] : [n, t(`${n}м`, `${n}m`), t(`Месяцев: ${n}`, `Months: ${n}`)])), UI.period, t('Период', 'Period'))}</div>
       ${ops.length ? `<p class="keys"><span><i style="--k:var(--gr)"></i>${t('Доходы', 'Income')}</span><span><i style="--k:var(--ac)"></i>${t('Расходы', 'Expenses')}</span></p><div data-chart="trend"></div>` : empty('chart-bar', t('График появится после первой записи', 'The chart appears after your first entry'))}</section>
-    <section class="card lift"><div class="ch"><h2>${t('Категории расходов', 'Expense categories')}</h2><span>${span}</span></div>
+    <section class="card"><div class="ch"><h2>${t('Категории расходов', 'Expense categories')}</h2><span>${span}</span></div>
       ${items.length ? `<div class="pie"><div data-chart="donut"></div><ul class="legend">${items.map(c => `<li><i style="--k:${c.color}"></i><span>${esc(c.label)}</span><b>${fmt0(c.amt)}</b><em>${percent((c.amt / total) * 100)}</em></li>`).join('')}</ul></div>` : empty('tag-duotone', t('Расходов за этот период нет', 'No expenses in this period'))}</section>
   </div>
-  <section class="card lift">${caption(t('Последние операции', 'Recent transactions'), more('history', t('Вся история', 'Full history')))}
+  <section class="card">${caption(t('Последние операции', 'Recent transactions'), more('history', t('Вся история', 'Full history')))}
     ${ops.length ? opList(recent('', 5)) : empty('wallet-duotone', t('Здесь появятся твои доходы и расходы', 'Your income and expenses will appear here'), `<button class="btn primary" data-act="new">${icon('plus')}${t('Добавить первую', 'Add the first one')}</button>`)}</section>`;
 }
 
