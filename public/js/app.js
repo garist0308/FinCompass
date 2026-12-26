@@ -154,12 +154,12 @@ function toast(text, action) {
 }
 /** Удаление сразу, с кнопкой «Вернуть». Возвращаем только удалённое: остальные правки не трогаем. */
 function remove(text, change) {
-  const before = structuredClone(S.data);
+  const before = structuredClone(S.data), who = cloud?.user?.id;
   commit(change);
   const gone = (list, now, key) => list.map((x, i) => [i, x]).filter(([, x]) => !now.some(y => y[key] === x[key]));
   const lost = { ops: gone(before.ops, S.data.ops, 'id'), goals: gone(before.goals, S.data.goals, 'id'), cats: gone(before.cats, S.data.cats, 'name') };
   const budgets = Object.entries(before.budgets).filter(([cat]) => !(cat in S.data.budgets));
-  toast(text, { label: t('Вернуть', 'Undo'), run: () => commit(d => {
+  toast(text, { label: t('Вернуть', 'Undo'), run: () => who === cloud?.user?.id && commit(d => { // в чужой аккаунт не возвращаем
     for (const k in lost) for (const [i, x] of lost[k]) d[k].splice(i, 0, x);
     for (const [cat, l] of budgets) d.budgets[cat] ??= l;
   }) });
@@ -178,14 +178,17 @@ function route(first) {
 
 // ── Окна ───────────────────────────────────────────────────
 let opener = null; // куда вернуть фокус, когда окно закроется
+let guarded = false; // окно с кодом восстановления: случайно не закрывается
 function openDialog({ title, body, cls = '' }) {
   if (!dlg.open) opener = takeFocus(document.body);
   const was = dlg.open && takeFocus(dlg);
+  guarded = false;
   dlg.className = cls;
   dlg.innerHTML = `<div class="dlg-head"><h2 id="dlg-title">${esc(title)}</h2><button type="button" class="ghost" data-act="close" aria-label="${t('Закрыть', 'Close')}">${icon('x')}</button></div>${body}`;
   dlg.setAttribute('aria-labelledby', 'dlg-title');
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) { dlg.showModal(); dlg.focus(); } // иначе браузер ставит фокус на крестик
   putFocus(dlg, was);
+  Views.showAccount();
   if (matchMedia('(hover: hover)').matches) $('input[name=amt]', dlg)?.focus();
 }
 const openMenu = () => openDialog({ cls: 'sheet', ...Views.dialogs.menu() });
@@ -196,10 +199,11 @@ const findGoal = id => S.data.goals.find(g => g.id === id);
 const actions = {
   new: () => openDialog(Views.dialogs.entry(UI.page === 'income' ? 'inc' : 'exp')),
   'entry-type': b => openDialog(Views.dialogs.entry(b.dataset.v)),
-  close: () => dlg.close(),
+  close: () => (guarded ? askCode() : dlg.close()),
   menu: openMenu,
   own() { location.href = location.pathname; },
   start(b) {
+    if (cloud?.user) { dlg.close(); return commit(d => { d.cur = b.dataset.v; }); }
     S.data = emptyData(b.dataset.v);
     S.fresh = false;
     Store.save();
@@ -210,7 +214,10 @@ const actions = {
   lang() { S.prefs.lang = t('en', 'ru'); Store.savePrefs(); route(true); },
   theme() { S.prefs.theme = isDark() ? 'light' : 'dark'; Store.savePrefs(); render(); if (dlg.open) openMenu(); },
   reset: () => openDialog(Views.dialogs.reset()),
-  wipe() { S.data = emptyData(S.data.cur); Store.save(); dlg.close(); render(); toast(t('Все данные удалены', 'All data deleted')); },
+  wipe(b) {
+    if (cloud?.user) return wipeCloud(b);
+    S.data = emptyData(S.data.cur); Store.save(); dlg.close(); render(); toast(t('Все данные удалены', 'All data deleted'));
+  },
   period(b) { UI.period = Number(b.dataset.v); render(); },
   report(b) { UI.report = b.dataset.v; render(); },
   more() { UI.limit += 60; showFound(); },
@@ -230,6 +237,177 @@ const actions = {
   swap() { const c = UI.conv; [c.from, c.to] = [c.to, c.from]; render(); },
 };
 
+// ── Аккаунт ────────────────────────────────────────────────
+const cloud = typeof Cloud === 'undefined' || S.demo ? null : Cloud;
+const typedEmail = () => $('dialog [name=email]')?.value.trim() || '';
+const openAuth = (name, arg) => {
+  openDialog(Views.dialogs[name](arg));
+  if (matchMedia('(hover: hover)').matches) [...dlg.querySelectorAll('.auth input:not(.sr)')].find(el => !el.value)?.focus();
+};
+let afterCode = null;
+let lostPass = ''; // пароль для повторного запроса кода, пока открыто окно «Код не дошёл»
+/** Ответ регистрации или восстановления: код есть или потерялся по дороге. */
+function gotCode({ code, codeLost }, pass, then) {
+  if (!codeLost) return showCode(code, then);
+  afterCode = then;
+  lostPass = pass;
+  openDialog(Views.dialogs.codeLost());
+}
+/** У вошедшего сначала чистим облако: пока оно не ответило, на экране ничего не пропадает. */
+const wipeCloud = b => ask(dlg, b, async () => {
+  const r = await cloud.wipe();
+  if (r.error === 'switched') return; // сменился человек: окно уже закрыто
+  if (!r.ok) throw Object.assign(new Error(r.error), { code: r.error });
+  dlg.close();
+  render();
+  toast(t('Все данные удалены', 'All data deleted'));
+}, {
+  offline: ['', t('Нет связи, поэтому ничего не удалено. Попробуй ещё раз, когда появится интернет.', 'You’re offline, so nothing was deleted. Try again once you’re back online.')],
+  server_error: ['', t('Не получилось удалить, записи остались на экране. Попробуй чуть позже.', 'Couldn’t delete the data, your entries are still here. Try again later.')],
+});
+function showCode(code, then) {
+  afterCode = then;
+  openDialog(Views.dialogs.code(code));
+  guarded = true;
+  $('[data-act=copy-code]', dlg).focus();
+}
+function askCode(on = true) {
+  const box = $('#code-ask');
+  if (!box) return;
+  box.hidden = !on;
+  dlg.classList.toggle('asking', on);
+  $(on ? '[data-act=code-stay]' : '[data-act=copy-code]', dlg).focus();
+}
+/** Вошли: предлагаем перенести записи этого устройства, новичку без записей даём выбрать валюту. */
+function signedIn(isNew, wasFresh, email) {
+  if (cloud.user && email && cloud.user.email.toLowerCase() !== email.toLowerCase()) return dlg.close(); // в соседней вкладке уже вошёл другой человек
+  if (!cloud.user) { // аккаунт готов, но войти сразу не вышло: например, пропала сеть
+    openAuth('login', email);
+    const done = isNew ? t('Аккаунт создан. Осталось войти.', 'Account created. Now sign in.') : t('Пароль изменён. Осталось войти.', 'Password changed. Now sign in.');
+    return $('.auth', dlg).insertAdjacentHTML('beforebegin', `<p class="lead" role="status">${done}</p>`);
+  }
+  const guest = cloud.guestData();
+  if (guest) return openDialog(Views.dialogs.adopt(guest));
+  if (isNew && wasFresh) return openDialog(Views.dialogs.currency());
+  dlg.close();
+  // Пароль подошёл, но записи могли не загрузиться: тогда не обещаем, что всё на месте.
+  if (['offline', 'error'].includes(cloud.status)) toast(t('Вход выполнен. Записи загрузятся, когда появится связь.', 'Signed in. Your entries will load once you’re back online.'));
+  else toast(t('Готово, записи хранятся в облаке', 'Done, your entries are in the cloud'));
+}
+const CLOUD_ERRORS = () => ({
+  email_taken: ['email', t('Такой аккаунт уже есть. Попробуй войти.', 'This account already exists. Try signing in.')],
+  bad_email: ['email', t('Проверь адрес почты', 'Check the email address')],
+  weak_password: ['password', t('Этот пароль не подойдёт, придумай другой', 'This password won’t work, choose another one')],
+  bad_credentials: ['', t('Неверная почта или пароль', 'Wrong email or password')],
+  bad_code: ['code', t('Почта или код не подходят', 'The email or code doesn’t match')],
+  rate_limited: ['', t('Слишком много попыток. Подожди немного и попробуй снова.', 'Too many attempts. Wait a bit and try again.')],
+  offline: ['', t('Нет связи. Проверь интернет и попробуй ещё раз.', 'No connection. Check your internet and try again.')],
+  expired: ['', t('Вход устарел. Войди снова.', 'Your session expired. Sign in again.')],
+  code_unknown: ['', t('Старый код мог перестать работать. Запроси новый ещё раз.', 'The old code may no longer work. Request a new one again.')],
+  bad_request: ['', t('Проверь, всё ли заполнено верно, и попробуй ещё раз', 'Check the fields and try again')],
+  server_error: ['', t('Что-то сломалось у нас. Попробуй чуть позже.', 'Something broke on our side. Try again later.')],
+});
+function fieldError(form, name, text) {
+  const el = form.elements?.[name];
+  if (!el) { const p = $('[data-err]', dlg); if (p) { p.textContent = text; p.hidden = false; } return; }
+  const p = document.createElement('small');
+  p.className = 'err'; p.id = `e-${name}`; p.textContent = text;
+  p.setAttribute('role', 'alert');
+  el.closest('.fg').append(p);
+  el.setAttribute('aria-invalid', 'true');
+  el.setAttribute('aria-errormessage', p.id);
+  el.focus();
+}
+function clearErrors(root) {
+  root.querySelectorAll('.fg .err').forEach(p => p.remove());
+  root.querySelectorAll('[aria-invalid]').forEach(el => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-errormessage'); });
+  root.querySelectorAll('[data-err]').forEach(p => { p.hidden = true; });
+}
+/** Запрос к облаку: кнопка занята, ошибка появляется у своего поля. */
+let busy = false;
+async function ask(form, button, run, only = {}) {
+  if (busy) return;
+  clearErrors(dlg);
+  busy = true;
+  button?.setAttribute('aria-busy', 'true');
+  try { await run(); } catch (e) {
+    const known = { ...CLOUD_ERRORS(), ...only }[e.code];
+    if (!known) console.error(e);
+    const [name, text] = known || CLOUD_ERRORS().server_error;
+    if (form.isConnected && dlg.open) fieldError(form, name, text);
+    else toast(text);
+  } finally { busy = false; button?.removeAttribute('aria-busy'); }
+}
+/** То же для входа и выхода: человек меняется по нашей просьбе, окно закрывать не надо. */
+let own = false;
+async function askOwn(...args) {
+  if (busy) return;
+  own = true;
+  try { await ask(...args); } finally { own = false; }
+}
+/** Проверка до отправки. Возвращает значения полей или null. */
+function readAuth(form, minPassword) {
+  clearErrors(form);
+  const v = Object.fromEntries(new FormData(form));
+  if ('email' in v) v.email = v.email.trim();
+  if ('email' in v && !/^\S+@\S+\.\S+$/.test(v.email)) return fieldError(form, 'email', CLOUD_ERRORS().bad_email[1]);
+  if ('old' in v && !v.old) return fieldError(form, 'old', t('Введи текущий пароль', 'Enter your current password'));
+  if ('code' in v && !v.code.trim()) return fieldError(form, 'code', t('Введи код восстановления', 'Enter your recovery code'));
+  if (!v.password) return fieldError(form, 'password', t('Введи пароль', 'Enter a password'));
+  if (minPassword && v.password.length < 8) return fieldError(form, 'password', t('Нужно не меньше 8 знаков', 'Use at least 8 characters'));
+  if (minPassword && new TextEncoder().encode(v.password).length > 72) return fieldError(form, 'password', t('Слишком длинный пароль: можно до 72 латинских букв и цифр или до 36 русских букв', 'This password is too long: up to 72 Latin letters and digits'));
+  return v;
+}
+const wrongPassword = name => ({ bad_credentials: [name, t('Неверный пароль', 'Wrong password')] });
+Object.assign(actions, {
+  account: () => (cloud?.user && cloud.status !== 'expired' ? openDialog(Views.dialogs.account()) : openAuth('login', cloud?.user?.email)),
+  login: () => openAuth('login', typedEmail()),
+  signup: () => openAuth('signup', typedEmail()),
+  recover: () => openAuth('recover', typedEmail()),
+  choose: () => openDialog(Views.dialogs.currency()),
+  peek(b) {
+    const input = b.previousElementSibling, show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    b.innerHTML = icon(show ? 'eye-slash' : 'eye');
+    b.setAttribute('aria-pressed', show);
+    b.setAttribute('aria-label', show ? t('Скрыть пароль', 'Hide password') : t('Показать пароль', 'Show password'));
+  },
+  async 'copy-code'(b) {
+    const box = $('#code');
+    try { await navigator.clipboard.writeText(box.textContent); } catch {
+      getSelection().selectAllChildren(box);
+      if (!document.execCommand('copy')) return; // код остался выделенным, его можно скопировать вручную
+      getSelection().removeAllRanges();
+    }
+    b.innerHTML = `${icon('check')}<span>${t('Скопировано', 'Copied')}</span>`;
+  },
+  'code-stay': () => askCode(false),
+  'code-close': () => { guarded = false; afterCode?.(); },
+  'code-done': () => { guarded = false; afterCode?.(); },
+  'get-code': b => ask(dlg, b, async () => showCode(await cloud.newCode(lostPass), afterCode), wrongPassword('')),
+  'skip-code': () => afterCode?.(),
+  'ask-adopt': () => openDialog(Views.dialogs.adopt(cloud.guestData())),
+  'ask-password': () => openAuth('password'),
+  'ask-new-code': () => openAuth('newCode'),
+  'ask-remove': () => openAuth('remove'),
+  logout: b => askOwn(dlg, b, async () => {
+    try { await cloud.logout(); } catch (e) {
+      if (e.code === 'unsynced') return openDialog(Views.dialogs.unsynced());
+      throw e;
+    }
+    signedOut(t('Выход выполнен', 'You signed out'));
+  }),
+  'logout-force': b => askOwn(dlg, b, async () => { await cloud.logout({ force: true }); signedOut(t('Выход выполнен', 'You signed out')); }),
+  adopt: b => ask(dlg, b, async () => { await cloud.adoptGuest(); dlg.close(); render(); toast(t('Записи перенесены в аккаунт', 'Entries moved to your account')); }),
+  'skip-guest'() { cloud.skipGuest(); dlg.close(); },
+});
+function signedOut(text) {
+  dlg.close();
+  render();
+  toast(text);
+  if (S.fresh) openDialog(Views.dialogs.currency());
+}
+
 // ── Формы: data-form ───────────────────────────────────────
 function amountOf(form) {
   const input = form.elements.amt;
@@ -245,7 +423,7 @@ const forms = {
     const e = form.elements;
     const id = form.dataset.id;
     const value = { type: form.dataset.type, amt, cur: e.cur.value, cat: e.cat.value, date: e.date.value || todayISO(), note: e.note.value.trim() };
-    if (id && !findOp(id)) return;
+    if (id && !findOp(id)) { dlg.close(); return toast(t('Эту запись уже удалили на другом устройстве', 'This entry was already deleted on another device')); }
     commit(d => { if (id) Object.assign(findOp(id), value); else d.ops.push({ id: newId(), ...value }); });
     if (dlg.open) dlg.close();
     toast(id ? t('Операция обновлена', 'Entry updated') : `${value.type === 'inc' ? t('Доход добавлен', 'Income added') : t('Расход добавлен', 'Expense added')}: ${fmt(amt, value.cur)}`);
@@ -290,6 +468,31 @@ const forms = {
     dlg.close();
     toast(dir > 0 ? t('Взнос добавлен', 'Contribution added') : t('Деньги вернулись на баланс', 'Money is back in the balance'));
   },
+  login(form, button) {
+    const v = readAuth(form);
+    if (v) askOwn(form, button, async () => { const fresh = S.fresh; await cloud.login(v.email, v.password); signedIn(false, fresh); });
+  },
+  signup(form, button) {
+    const v = readAuth(form, true);
+    // codeLost бывает и у готового аккаунта: тогда валюта в нём уже выбрана.
+    if (v) askOwn(form, button, async () => { const fresh = S.fresh, r = await cloud.signup(v.email, v.password); gotCode(r, v.password, () => signedIn(!r.codeLost, fresh, v.email)); });
+  },
+  recover(form, button) {
+    const v = readAuth(form, true);
+    if (v) askOwn(form, button, async () => { const fresh = S.fresh; gotCode(await cloud.recover(v.email, v.code, v.password), v.password, () => signedIn(false, fresh, v.email)); });
+  },
+  password(form, button) {
+    const v = readAuth(form, true);
+    if (v) ask(form, button, async () => { await cloud.changePassword(v.old, v.password); dlg.close(); toast(t('Пароль изменён', 'Password changed')); }, wrongPassword('old'));
+  },
+  'new-code'(form, button) {
+    const v = readAuth(form);
+    if (v) ask(form, button, async () => showCode(await cloud.newCode(v.password), () => dlg.close()), wrongPassword('password'));
+  },
+  remove(form, button) {
+    const v = readAuth(form);
+    if (v) askOwn(form, button, async () => { await cloud.remove(v.password); signedOut(t('Аккаунт удалён', 'Account deleted')); }, wrongPassword('password'));
+  },
   chat: form => sendChat(form),
   filters() {},
 };
@@ -315,7 +518,8 @@ async function sendChat(form) {
   const text = form.elements.text.value.trim();
   if (!text || UI.chatBusy) return;
   form.reset();
-  const push = m => { UI.chat.push(m); addBubble(m); };
+  const chat = UI.chat;
+  const push = m => { chat.push(m); if (UI.chat === chat) addBubble(m); }; // ответ прежнему человеку новому не показываем
   push({ role: 'user', content: text });
   if (CHAT_OFF) return push({ role: 'error', content: t('Ответа не будет: ключ OpenAI отозван и чат отключён.', 'No reply: the OpenAI key was revoked and the chat is off.') });
   UI.chatBusy = true;
@@ -332,16 +536,24 @@ async function sendChat(form) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (b) return actions[b.dataset.act]?.(b);
-  if (e.target === dlg && !S.fresh) dlg.close();
+  if (e.target === dlg && !S.fresh) actions.close();
 });
+// Esc в окне с кодом только переспрашивает. Второй Esc подряд браузер отменить не даёт, поэтому такое окно открываем снова.
+dlg.addEventListener('keydown', e => { if (e.key === 'Escape' && guarded) { e.preventDefault(); askCode(); } });
+dlg.addEventListener('cancel', e => { if (guarded || busy) { e.preventDefault(); if (guarded) askCode(); } });
+document.addEventListener('change', e => { if (e.target.id === 'code-ok') $('[data-act=code-done]', dlg).disabled = !e.target.checked; });
+addEventListener('beforeunload', e => { if (guarded) e.preventDefault(); });
 // Пока валюта не выбрана, окно выбора остаётся: крестик и Esc означают BYN.
 dlg.addEventListener('close', () => {
+  if (guarded) { dlg.showModal(); return askCode(); }
+  if (dlg.open) return; // вместо закрытого уже открыто следующее окно
+  lostPass = '';
   if (S.fresh) { S.fresh = false; Store.save(); }
   if (!document.activeElement || document.activeElement === document.body) { const el = opener?.sel && $(opener.sel); (el || view).focus({ preventScroll: true }); }
 });
 // Приложение открыто в двух вкладках: подхватываем записи из соседней, чтобы не затереть их.
 addEventListener('storage', e => {
-  if (e.key !== Store.DATA || !e.newValue || S.demo) return;
+  if (cloud || e.key !== Store.DATA || !e.newValue || S.demo) return; // с облаком за вкладками следит cloud.js
   S.data = Store.load().data;
   const choosing = S.fresh;
   S.fresh = false;
@@ -358,6 +570,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.form?.matches('.auth')) clearErrors(el.form);
   if (el.name === 'amt' || el.name === 'cur') el.form?.elements.amt?.setCustomValidity('');
   if (el.form?.dataset.form === 'filters' && el.name) { UI.filters[el.name] = el.value; UI.limit = 60; showFound(); }
   if (el.dataset.conv) {
@@ -380,6 +593,32 @@ document.addEventListener('keydown', e => {
 });
 darkQuery.addEventListener('change', () => { if (S.prefs.theme === 'auto') render(); });
 addEventListener('hashchange', route);
+// Облако: статус меняет только подпись в меню, новые данные перерисовывают страницу и не трогают открытое окно.
+// Пока открыт список или набирается дата, ждём: перерисовка сбросила бы выбор.
+let waiting = false;
+const choosing = () => view.contains(document.activeElement) && document.activeElement.matches('select,input[type=date]');
+const cleanUI = structuredClone(UI);
+/** Вкладкой пользуется другой человек: от прежнего не остаётся ни черновиков, ни поиска, ни «Вернуть». */
+function newOwner() {
+  Object.assign(UI, structuredClone(cleanUI), { page: UI.page });
+  $('#toasts').replaceChildren();
+  waiting = false;
+  drawnPage = null; // render не будет переносить черновики
+  const keep = own || guarded; // свой вход ещё идёт или код не сохранён
+  if (dlg.open && !keep) dlg.close();
+  render();
+  if (S.fresh && !keep) openDialog(Views.dialogs.currency());
+}
+if (cloud) {
+  cloud.onChange = what => {
+    if (what === 'owner') return newOwner();
+    if (what !== 'data') return Views.showAccount();
+    // Выбор валюты больше не нужен: в соседней вкладке вошли или добавили запись.
+    if (dlg.open && !S.fresh && $('.pick', dlg) && $('[data-act=login]', dlg)) dlg.close();
+    if (choosing()) waiting = true; else render();
+  };
+  view.addEventListener('focusout', () => setTimeout(() => { if (waiting && !choosing()) { waiting = false; render(); } }));
+}
 
 route(true);
 if (S.fresh) openDialog(Views.dialogs.currency());

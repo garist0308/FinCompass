@@ -65,6 +65,12 @@ test('история: поиск, период и сортировка по су
   assert.equal(m.filterOps(ops, { from: '2026-12-03', rates }).length, 1);
 });
 
+test('история: внутри дня новые записи сверху, старые сначала тоже по порядку', () => {
+  const ops = [op('exp', 1, '2026-12-02'), op('exp', 2, '2026-12-03'), op('exp', 3, '2026-12-02'), op('exp', 4, '2026-12-03')];
+  assert.deepEqual(m.filterOps(ops, { sort: 'date-d', rates }).map(o => o.amt), [4, 2, 3, 1]);
+  assert.deepEqual(m.filterOps(ops, { sort: 'date-a', rates }).map(o => o.amt), [1, 3, 2, 4]);
+});
+
 test('накопительная линия не убывает и сходится с итогом', () => {
   assert.deepEqual(m.cumulative([op('exp', 5, '2026-12-01'), op('exp', 7, '2026-12-03')], '2026-12', 4, to), [5, 5, 12, 12]);
 });

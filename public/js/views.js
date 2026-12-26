@@ -323,7 +323,33 @@ function ai() {
 // ── Каркас ─────────────────────────────────────────────────
 const link = id => `<a href="#/${id}" data-page="${id}"${id === UI.page ? ' aria-current="page"' : ''}>${icon(PAGES[id][0])}<span>${pageName(id)}</span></a>`;
 const nav = () => `<nav aria-label="${t('Разделы', 'Sections')}"><h2>${t('Главное', 'Main')}</h2>${['dashboard', 'income', 'expenses', 'history'].map(link).join('')}<h2>${t('Планирование', 'Planning')}</h2>${['budget', 'goals', 'reports', 'tips', 'convert', 'ai'].map(link).join('')}</nav>`;
-const settings = () => `<div class="settings">${seg('cur', ['RUB', 'USD', 'EUR', 'BYN'].map(c => [c, SYMBOL[c], t(...CURRENCY_NAMES[c])]), S.data.cur, t('Основная валюта', 'Main currency'))}
+// Аккаунт. Без cloud.js и в примере облака нет: приложение работает как раньше.
+const cloud = () => (typeof Cloud === 'undefined' || S.demo ? null : Cloud);
+const cloudState = () => ({
+  syncing: ['cloud-arrow-up', t('Сохраняем…', 'Saving…')], saved: ['cloud-check', t('Сохранено в облаке', 'Saved to the cloud')],
+  offline: ['cloud-slash', t('Нет сети, сохраним позже', 'Offline, will save later')], error: ['cloud-warning', t('Не сохранилось, пробуем ещё', 'Not saved, retrying')],
+  expired: ['cloud-warning', t('Войди снова', 'Sign in again')],
+}[cloud()?.status] || ['cloud-check', '']);
+/** Содержимое кнопки аккаунта. Обновляется отдельно от меню, чтобы не сбивать фокус. */
+function accountLabel() {
+  const user = cloud()?.user;
+  if (!user) return icon('user-circle') + `<span>${t('Войти', 'Sign in')}</span>`;
+  const [ic, text] = cloudState();
+  return `${icon(ic)}<span><b>${esc(user.email)}</b><small>${text}</small></span>`;
+}
+const accountButton = () => (S.demo ? `<button class="acc" data-act="own">${icon('user-circle')}<span>${t('Вести свои финансы', 'Use my own data')}</span></button>`
+  : cloud() ? `<button class="acc${cloud().user ? ' in' : ''}" data-act="account">${accountLabel()}</button>` : '');
+function showAccount() {
+  for (const b of document.querySelectorAll('.acc[data-act=account]')) {
+    b.classList.toggle('in', !!cloud()?.user);
+    b.classList.toggle('bad', !!cloud()?.user && ['expired', 'error'].includes(cloud().status));
+    const html = accountLabel();
+    if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; }
+  }
+  const line = document.querySelector('#acc-state');
+  if (line && cloud()?.user) { const [ic, text] = cloudState(); line.innerHTML = icon(ic) + text; }
+}
+const settings = () => `<div class="settings">${accountButton()}${seg('cur', ['RUB', 'USD', 'EUR', 'BYN'].map(c => [c, SYMBOL[c], t(...CURRENCY_NAMES[c])]), S.data.cur, t('Основная валюта', 'Main currency'))}
   <button data-act="lang">${icon('translate')}${t('English', 'Русский')}</button>
   <button data-act="theme">${icon(isDark() ? 'sun' : 'moon')}${isDark() ? t('Светлая', 'Light') : t('Тёмная', 'Dark')}</button>
   <button class="danger" data-act="reset">${icon('trash')}${t('Сбросить данные', 'Clear data')}</button></div>`;
@@ -341,11 +367,95 @@ function shell() {
     document.querySelector('#tabs').innerHTML = `${link('dashboard')}${link('history')}<button class="add" data-act="new" aria-label="${t('Добавить операцию', 'Add entry')}">${icon('plus')}</button>${link('budget')}<button data-act="menu">${icon('list')}<span>${t('Меню', 'Menu')}</span></button>`;
     document.querySelector('#demo').innerHTML = S.demo ? `<div class="demo">${icon('info')}<p>${t('Примерные данные.', 'Sample data.')} <span>${t('Всё можно нажимать и менять.', 'Feel free to change anything.')}</span></p><button data-act="own">${t('Вести свои финансы', 'Use my own data')}</button></div>` : '';
   }
+  showAccount();
   for (const a of document.querySelectorAll('#side a[data-page], #tabs a[data-page]')) {
     if (a.dataset.page === UI.page) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
 }
+
+// ── Окна аккаунта ──────────────────────────────────────────
+const secret = (name, label, auto, hint = '') => `<div class="fg"><label for="f-${name}">${label}</label><span class="pass"><input id="f-${name}" type="password" name="${name}" autocomplete="${auto}" autocapitalize="off" spellcheck="false" required${hint ? ` aria-describedby="h-${name}"` : ''}><button type="button" class="ghost" data-act="peek" aria-label="${t('Показать пароль', 'Show password')}" aria-pressed="false">${icon('eye')}</button></span>${hint && `<small class="note" id="h-${name}">${hint}</small>`}</div>`;
+const emailField = value => `<div class="fg"><label for="f-email">${t('Почта', 'Email')}</label><input id="f-email" type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required maxlength="254" value="${esc(value)}"></div>`;
+// Менеджеру паролей нужно знать, чей это пароль, даже если почта уже известна.
+const whoami = () => `<input class="sr" type="email" name="email" autocomplete="username" value="${esc(cloud()?.user?.email || '')}" readonly tabindex="-1" aria-hidden="true">`;
+const go = (text, cls = 'primary') => `<p class="err" data-err hidden role="alert"></p><button class="btn ${cls}">${text}</button>`;
+const alt = (text, act, label) => `<p class="alt">${text} <button type="button" class="link" data-act="${act}">${label}</button></p>`;
+const eight = () => t('Не короче 8 знаков', 'At least 8 characters');
+const back = () => `<button type="button" class="btn" data-act="account">${t('Назад', 'Back')}</button>`;
+const privacy = () => `<a href="privacy.html" target="_blank" rel="noopener">${t('Как хранятся данные', 'How your data is stored')}</a>`;
+const authForm = (name, body) => `<form class="form auth" data-form="${name}" novalidate>${body}</form>`;
+
+const accountDialogs = {
+  login: (email = '') => ({
+    title: t('Вход', 'Sign in'),
+    body: authForm('login', emailField(email) + secret('password', t('Пароль', 'Password'), 'current-password') + go(t('Войти', 'Sign in')))
+      + alt(t('Ещё нет аккаунта?', 'No account yet?'), 'signup', t('Создать', 'Create one')) + alt(t('Не помнишь пароль?', 'Forgot your password?'), 'recover', t('Восстановить по коду', 'Use your recovery code'))
+      + (cloud()?.user ? alt('', 'logout', t('Выйти из аккаунта', 'Sign out')) : '')
+      + (S.fresh ? alt('', 'choose', t('Пока без аккаунта', 'Continue without an account')) : ''),
+  }),
+  signup: (email = '') => ({
+    title: t('Новый аккаунт', 'New account'),
+    body: `<p class="lead">${t('Записи будут храниться в облаке и откроются на любом устройстве.', 'Your entries are kept in the cloud and open on any device.')}</p>`
+      + authForm('signup', emailField(email) + secret('password', t('Придумай пароль', 'Choose a password'), 'new-password', eight())
+      + `<p class="note">${t('Писем мы не отправляем и почту не проверяем, поэтому посмотри, нет ли в ней опечатки.', 'We don’t send emails or verify the address, so check it for typos.')} ${privacy()}</p>` + go(t('Создать аккаунт', 'Create account')))
+      + alt(t('Уже есть аккаунт?', 'Already have an account?'), 'login', t('Войти', 'Sign in')),
+  }),
+  recover: (email = '') => ({
+    title: t('Восстановление доступа', 'Recover access'),
+    body: `<p class="lead">${t('Нужен код, который был показан при создании аккаунта. После входа он сменится на новый.', 'You need the code shown when the account was created. It will be replaced with a new one.')}</p>`
+      + authForm('recover', emailField(email) + `<div class="fg"><label for="f-code">${t('Код восстановления', 'Recovery code')}</label><input id="f-code" class="num" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="60"></div>`
+      + secret('password', t('Новый пароль', 'New password'), 'new-password', eight()) + go(t('Сменить пароль и войти', 'Change password and sign in')))
+      + alt(t('Помнишь пароль?', 'Remember your password?'), 'login', t('Войти', 'Sign in')),
+  }),
+  code: code => ({
+    title: t('Сохрани код восстановления', 'Save your recovery code'),
+    body: `<p class="lead">${t('Если забудешь пароль, войти поможет только этот код. Без пароля и кода аккаунт не вернуть. Код показываем один раз.', 'If you forget your password, only this code will get you in. Without both, the account can’t be recovered. The code is shown only once.')}</p>
+      <output class="code-box" id="code">${esc(code)}</output><button type="button" class="btn wide-b" data-act="copy-code">${icon('copy')}<span>${t('Скопировать', 'Copy')}</span></button>
+      <label class="check"><input type="checkbox" id="code-ok">${t('Я сохранил код', 'I saved the code')}</label>
+      <button type="button" class="btn primary wide-b" data-act="code-done" disabled>${t('Готово', 'Done')}</button>
+      <div class="notice" id="code-ask" role="alert" hidden>${icon('warning-duotone')}<div><b>${t('Закрыть и не сохранить код?', 'Close without saving the code?')}</b><p>${t('Забудешь пароль, и записи в облаке будут потеряны.', 'If you forget the password, your cloud entries are lost.')}</p><div class="acts"><button type="button" class="btn" data-act="code-close">${t('Закрыть', 'Close')}</button><button type="button" class="btn primary" data-act="code-stay">${t('Вернуться к коду', 'Back to the code')}</button></div></div></div>`,
+  }),
+  codeLost: () => ({
+    title: t('Код восстановления не дошёл', 'The recovery code didn’t arrive'),
+    body: `<p class="lead">${t('Аккаунт готов, пароль работает, но связь оборвалась, и код потерялся. Получи новый: без него забытый пароль не восстановить. Прежний код, если он был, перестанет работать.', 'Your account is ready and the password works, but the connection dropped and the code was lost. Get a new one: without it a forgotten password can’t be restored. Any earlier code will stop working.')}</p>
+      <p class="err" data-err hidden role="alert"></p><div class="acts"><button type="button" class="btn" data-act="skip-code">${t('Позже', 'Later')}</button><button type="button" class="btn primary" data-act="get-code">${t('Получить новый код', 'Get a new code')}</button></div>`,
+  }),
+  account: () => ({
+    title: t('Аккаунт', 'Account'),
+    body: `<div class="who"><b>${esc(cloud().user.email)}</b><span id="acc-state"></span></div>
+      <div class="menu-list">${cloud().guestData() ? `<button type="button" data-act="ask-adopt">${icon('cloud-arrow-up')}${t('Перенести записи с этого устройства', 'Move entries from this device')}</button>` : ''}<button type="button" data-act="ask-password">${icon('password')}${t('Сменить пароль', 'Change password')}</button>
+      <button type="button" data-act="ask-new-code">${icon('key-duotone')}${t('Получить новый код восстановления', 'Get a new recovery code')}</button>
+      <button type="button" data-act="logout">${icon('sign-out')}${t('Выйти', 'Sign out')}</button>
+      <button type="button" class="rd" data-act="ask-remove">${icon('trash')}${t('Удалить аккаунт', 'Delete account')}</button></div>
+      <p class="err" data-err hidden role="alert"></p><p class="alt">${privacy()}</p>`,
+  }),
+  password: () => ({
+    title: t('Смена пароля', 'Change password'),
+    body: authForm('password', whoami() + secret('old', t('Текущий пароль', 'Current password'), 'current-password') + secret('password', t('Новый пароль', 'New password'), 'new-password', eight()) + `<div class="acts">${back()}${go(t('Сменить', 'Change'))}</div>`),
+  }),
+  newCode: () => ({
+    title: t('Новый код восстановления', 'New recovery code'),
+    body: `<p class="lead">${t('Старый код перестанет работать.', 'The old code will stop working.')}</p>` + authForm('new-code', whoami() + secret('password', t('Пароль от аккаунта', 'Account password'), 'current-password') + `<div class="acts">${back()}${go(t('Получить код', 'Get the code'))}</div>`),
+  }),
+  remove: () => ({
+    title: t('Удалить аккаунт?', 'Delete your account?'),
+    body: `<p class="lead">${t('Аккаунт и все его записи исчезнут из облака и с этого устройства. Вернуть их нельзя.', 'The account and all its entries will be erased from the cloud and this device. This can’t be undone.')}</p>`
+      + authForm('remove', whoami() + secret('password', t('Пароль от аккаунта', 'Account password'), 'current-password') + `<div class="acts">${back()}${go(t('Удалить навсегда', 'Delete forever'), 'red')}</div>`),
+  }),
+  unsynced: () => ({
+    title: t('Не всё сохранено в облаке', 'Some changes are not in the cloud'),
+    body: `<p class="lead">${t('Последние записи не отправились. Если выйти сейчас, они пропадут.', 'Your latest entries were not sent. If you sign out now, they will be lost.')}</p><div class="acts"><button type="button" class="btn red" data-act="logout-force">${t('Выйти всё равно', 'Sign out anyway')}</button><button type="button" class="btn primary" data-act="close">${t('Остаться', 'Stay')}</button></div>`,
+  }),
+  adopt: data => {
+    const n = data.ops?.length || 0;
+    const what = n ? t(`${n} ${plural(n, 'операция', 'операции', 'операций')}`, `${n} ${n === 1 ? 'entry' : 'entries'}`) : t('настройки, лимиты и цели', 'limits, goals and settings');
+    return {
+      title: t('Перенести записи с этого устройства?', 'Move entries from this device?'),
+      body: `<p class="lead">${t(`До входа здесь были записи: ${what}. Можно добавить их в аккаунт.`, `This device had entries before you signed in: ${what}. You can add them to your account.`)}</p><p class="err" data-err hidden role="alert"></p><div class="acts"><button type="button" class="btn" data-act="skip-guest">${t('Не переносить', 'Don’t move')}</button><button type="button" class="btn primary" data-act="adopt">${t('Перенести', 'Move')}</button></div>`,
+    };
+  },
+};
 
 // ── Окна: заголовок и крестик добавляет app.js ─────────────
 const dialogs = {
@@ -355,7 +465,7 @@ const dialogs = {
   }),
   currency: () => ({
     title: t('Добро пожаловать в FinCompass', 'Welcome to FinCompass'),
-    body: `<p class="lead">${t('Выбери основную валюту. Её можно поменять в любой момент, суммы пересчитаются.', 'Choose your main currency. You can switch any time, amounts are converted.')}</p><div class="pick">${Money.CURRENCIES.map(c => `<button data-act="start" data-v="${c}"><b>${SYMBOL[c]}</b><span>${t(...CURRENCY_NAMES[c])}</span></button>`).join('')}</div>`,
+    body: `<p class="lead">${t('Выбери основную валюту. Её можно поменять в любой момент, суммы пересчитаются.', 'Choose your main currency. You can switch any time, amounts are converted.')}</p><div class="pick">${Money.CURRENCIES.map(c => `<button data-act="start" data-v="${c}"><b>${SYMBOL[c]}</b><span>${t(...CURRENCY_NAMES[c])}</span></button>`).join('')}</div>${cloud() && !cloud().user ? `<p class="alt">${t('Уже есть аккаунт?', 'Already have an account?')} <button type="button" class="link" data-act="login">${t('Войти', 'Sign in')}</button></p>` : ''}`,
   }),
   fund: g => ({
     title: g.name,
@@ -365,10 +475,11 @@ const dialogs = {
   }),
   reset: () => ({
     title: t('Очистить все данные?', 'Clear all data?'),
-    body: `<p class="lead">${t('Все операции, лимиты, цели и свои категории будут удалены без возможности восстановления.', 'All transactions, limits, goals and custom categories will be permanently deleted.')}</p><div class="acts"><button class="btn" data-act="close">${t('Отмена', 'Cancel')}</button><button class="btn red" data-act="wipe">${icon('trash')}${t('Очистить всё', 'Clear all')}</button></div>`,
+    body: `<p class="lead">${t('Все операции, лимиты, цели и свои категории будут удалены без возможности восстановления.', 'All transactions, limits, goals and custom categories will be permanently deleted.')}${cloud()?.user ? ' ' + t('Из облака и на других устройствах тоже.', 'In the cloud and on your other devices too.') : ''}</p><p class="err" data-err hidden role="alert"></p><div class="acts"><button class="btn" data-act="close">${t('Отмена', 'Cancel')}</button><button class="btn red" data-act="wipe">${icon('trash')}${t('Очистить всё', 'Clear all')}</button></div>`,
   }),
   menu: () => ({ title: t('Меню', 'Menu'), body: nav() + settings() }),
+  ...accountDialogs,
 };
 
-return { dashboard, income, expenses, history, budget, goals, reports, tips, convert, ai, shell, found, dialogs };
+return { dashboard, income, expenses, history, budget, goals, reports, tips, convert, ai, shell, found, dialogs, showAccount };
 })();

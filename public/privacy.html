@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Как хранятся данные · FinCompass</title>
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/privacy.js"></script>
+<style>html[lang=en] article[lang=ru],html[lang=ru] article[lang=en]{display:none}</style>
+</head>
+<body>
+<main class="doc">
+  <a class="logo" href="index.html"><img src="favicon.svg" width="34" height="34" alt=""><span><b>Fin<i>Compass</i></b><small>Personal Finance</small></span></a>
+
+  <article lang="ru">
+    <h1>Как хранятся данные</h1>
+    <p>FinCompass — учебный проект одного разработчика. Коротко и честно о том, что происходит с твоими записями.</p>
+    <h2>Без аккаунта</h2>
+    <p>Записи лежат только в твоём браузере и никуда не отправляются. Очистишь данные браузера, и они пропадут.</p>
+    <h2>С аккаунтом</h2>
+    <p>В облаке хранятся:</p>
+    <ul>
+      <li>адрес почты, он нужен только для входа;</li>
+      <li>пароль и код восстановления, но не сами, а их хеши: прочитать по ним пароль или код нельзя;</li>
+      <li>операции с суммами и комментариями, лимиты, цели, свои категории и основная валюта.</li>
+    </ul>
+    <p>Копия записей лежит и в браузере, чтобы приложение работало без сети. При выходе она удаляется. Исключение: если вход истёк, а часть записей не успела уйти в облако, и на этом устройстве вошёл другой человек, копия первых записей останется здесь, пока их хозяин не войдёт снова.</p>
+    <p>Чтобы пароли не подбирали, сервис примерно на сутки запоминает зашифрованные отметки о попытках: по IP-адресу, почте или аккаунту. Технические журналы с запросами ведёт и сам Supabase.</p>
+    <h2>Где это лежит</h2>
+    <p>База работает на сервисе Supabase, серверы стоят во Франкфурте, Германия. Соединение зашифровано.</p>
+    <h2>Кто это видит</h2>
+    <p>Другие пользователи твоих записей не видят, это проверяет сама база. Но владелец приложения и Supabase технически могут их прочитать. Поэтому не пиши в комментариях номера карт, пароли и другие секреты.</p>
+    <p>Рекламы и счётчиков посещений здесь нет, данные никому не продаются. Курсы валют приложение берёт на open.er-api.com, записи туда не отправляются. Сам сайт размещён на GitHub Pages.</p>
+    <h2>Почта не проверяется</h2>
+    <p>Мы не отправляем писем и не знаем, кому принадлежит адрес. Поэтому твою почту может занять посторонний. Твоих записей он не увидит, но зарегистрироваться с этим адресом ты уже не сможешь.</p>
+    <h2>Как всё удалить</h2>
+    <p>Открой меню, нажми на свою почту и выбери «Удалить аккаунт». Аккаунт и все записи сразу исчезнут из базы.</p>
+    <p>Если забыл и пароль, и код восстановления, доступ мы вернуть не сможем: почту мы не проверяем и не знаем, чей это аккаунт.</p>
+    <h2>Вопросы</h2>
+    <p>Напиши разработчику на GitHub: <a href="https://github.com/garist0308/FinCompass/issues">garist0308/FinCompass</a>. Обращения там видны всем, личное в них не указывай.</p>
+    <a class="link" href="index.html">Вернуться в FinCompass</a>
+  </article>
+
+  <article lang="en">
+    <h1>How your data is stored</h1>
+    <p>FinCompass is a learning project by a single developer. Here is what happens to your entries, short and honest.</p>
+    <h2>Without an account</h2>
+    <p>Entries stay in your browser and are never sent anywhere. If you clear browser data, they are gone.</p>
+    <h2>With an account</h2>
+    <p>The cloud keeps:</p>
+    <ul>
+      <li>your email address, used only for signing in;</li>
+      <li>your password and recovery code as hashes, so neither can be read back;</li>
+      <li>entries with amounts and notes, limits, goals, custom categories and your main currency.</li>
+    </ul>
+    <p>A copy also stays in your browser so the app works offline. It is removed when you sign out. One exception: if your session expired before some entries reached the cloud and someone else signs in on this device, your copy stays here until you sign in again.</p>
+    <p>To stop password guessing, the service keeps encrypted records of attempts for about a day, by IP address, email or account. Supabase also keeps its own technical request logs.</p>
+    <h2>Where it lives</h2>
+    <p>The database runs on Supabase, on servers in Frankfurt, Germany. The connection is encrypted.</p>
+    <h2>Who can see it</h2>
+    <p>Other users can’t see your entries, the database itself enforces that. But the owner of the app and Supabase are technically able to read them, so don’t put card numbers, passwords or other secrets in notes.</p>
+    <p>There are no ads or trackers, and data is never sold. Exchange rates come from open.er-api.com, your entries are not sent there. The site itself is hosted on GitHub Pages.</p>
+    <h2>Emails are not verified</h2>
+    <p>We don’t send emails and can’t tell who an address belongs to, so a stranger could register with yours. They won’t see your entries, but you won’t be able to sign up with that address.</p>
+    <h2>How to delete everything</h2>
+    <p>Open the menu, press your email and choose “Delete account”. The account and all entries are removed from the database right away.</p>
+    <p>If you lose both the password and the recovery code, we can’t restore access: we don’t verify emails and can’t tell whose account it is.</p>
+    <h2>Questions</h2>
+    <p>Write to the developer on GitHub: <a href="https://github.com/garist0308/FinCompass/issues">garist0308/FinCompass</a>. Issues are public, so leave personal details out.</p>
+    <a class="link" href="index.html">Back to FinCompass</a>
+  </article>
+</main>
+</body>
+</html>

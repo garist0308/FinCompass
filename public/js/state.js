@@ -14,7 +14,15 @@ const INC_CATS = {
 };
 
 const todayISO = () => Money.isoDate(new Date());
-const newId = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
+/** Всегда uuid: с таким же номером запись хранится в облаке. */
+function newId() {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  const b = c?.getRandomValues ? c.getRandomValues(new Uint8Array(16)) : Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+}
 const emptyData = cur => ({ cur, ops: [], goals: [], budgets: {}, cats: [] });
 
 // ── Пример для ссылки ?demo ───────────────────────────────
@@ -65,21 +73,128 @@ function demoData(today) {
   };
 }
 
+// ── Порядок ────────────────────────────────────────────────
+/**
+ * Операции стоят по времени создания (at, миллисекунды), поэтому порядок внутри дня одинаков на всех устройствах.
+ * Операция без at новая: ставим её в конец. Если at нет ни у одной, это старые записи: сохраняем их порядок.
+ */
+function arrange(data) {
+  const { ops } = data, bare = ops.filter(o => !Number.isSafeInteger(o.at));
+  let last = Date.now() - bare.length;
+  if (bare.length) for (const o of ops) if (o.at > last) last = o.at;
+  for (const o of bare) o.at = ++last;
+  ops.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return data;
+}
+
+// ── Слияние ────────────────────────────────────────────────
+/** Одинаковы ли строки. Время создания не правка: его могли назначить старой записи два устройства сразу. */
+const sameRow = (a, b) => {
+  if (!a || !b) return a === b;
+  const flat = x => JSON.stringify(Object.keys(x).filter(k => k !== 'at' && x[k] !== undefined).sort().map(k => [k, x[k]]));
+  return flat(a) === flat(b);
+};
+/**
+ * Трёхстороннее слияние: base общий предок (или null), local наше, remote чужое.
+ * Изменила одна сторона: берём её. Изменили обе: наше. Удалила одна, а другая не трогала: удаляем, а если правила, запись остаётся.
+ */
+function mergeData(base, local, remote) {
+  const b = base || emptyData('BYN');
+  const by = (list, key) => new Map(list.map(x => [x[key], x]));
+  const goals = [b, local, remote].map(d => by(d.goals, 'id'));
+  const ops = [b, local, remote].map(d => by(d.ops, 'id'));
+  // Цель удалили на одной стороне, а на другой в неё успели внести деньги: цель и её взносы остаются.
+  const alive = new Set();
+  for (const [side, other] of [[1, 2], [2, 1]]) {
+    for (const o of ops[side].values()) {
+      if (o.goalId && goals[side].has(o.goalId) && !goals[other].has(o.goalId) && !sameRow(o, ops[0].get(o.id))) alive.add(o.goalId);
+    }
+  }
+  const join = ([was, our, their], keep = () => false) => {
+    const out = [];
+    for (const [id, x] of our) {
+      const old = was.get(id), y = their.get(id);
+      if (!old || !sameRow(x, old)) out.push(x);
+      else if (y) out.push(y);
+      else if (keep(x)) out.push(x);
+    }
+    for (const [id, y] of their) if (!our.has(id) && (!was.has(id) || !sameRow(y, was.get(id)) || keep(y))) out.push(y);
+    return out;
+  };
+  const list = d => new Map(Object.entries(d.budgets));
+  const budgets = [b, local, remote].map(d => new Map([...list(d)].map(([cat, l]) => [cat, { cat, ...l }])));
+  // Время создания общее для всех: главнее то, что уже есть на другой стороне.
+  const timed = o => { const at = ops[2].get(o.id)?.at ?? o.at; return at === o.at ? o : { ...o, at }; };
+  const allGoals = join(goals, g => alive.has(g.id)), known = new Set(allGoals.map(g => g.id));
+  const hasRows = d => d.ops.length + d.goals.length + d.cats.length + Object.keys(d.budgets).length > 0;
+  return {
+    ...local,
+    cur: base ? (local.cur !== base.cur ? local.cur : remote.cur) : hasRows(local) && !hasRows(remote) ? local.cur : remote.cur,
+    // Взнос в цель, которой нигде нет, остаётся переводом без цели: деньги не теряются.
+    ops: join(ops, o => alive.has(o.goalId)).map(o => (o.goalId && !known.has(o.goalId) ? (({ goalId, ...rest }) => rest)(o) : o)).map(timed),
+    goals: allGoals,
+    budgets: Object.fromEntries(join(budgets).map(({ cat, ...l }) => [cat, l])),
+    cats: join([b, local, remote].map(d => by(d.cats, 'name'))),
+  };
+}
+
 // ── Хранилище ──────────────────────────────────────────────
+// У гостя и у каждого аккаунта своё место. Владелец вкладки меняется только через setOwner,
+// поэтому данные одного человека не запишутся другому, даже если в соседней вкладке сменили аккаунт.
 const Store = (() => {
-  const DATA = 'fincompass.data', PREFS = 'fincompass.prefs', RATES = 'fincompass.rates';
+  const GUEST = 'fincompass.data', PREFS = 'fincompass.prefs', RATES = 'fincompass.rates', SESSION = 'fincompass.session';
   const OLD = 'fb3'; // первая версия: читаем, но не удаляем
-  const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  const raw = key => { try { return localStorage.getItem(key); } catch { return null; } };
+  const parse = text => { try { return JSON.parse(text); } catch { return null; } };
+  const read = key => parse(raw(key));
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+  const drop = key => { try { localStorage.removeItem(key); } catch { /* хранилище закрыто */ } };
   const validRates = r => !!r && Money.CURRENCIES.every(c => Number.isFinite(r[c]) && r[c] > 0);
+  const asData = d => (d && Array.isArray(d.ops) ? { ...emptyData('BYN'), ...d } : null);
+
+  const dataKey = uid => (uid ? `${GUEST}.${uid}` : GUEST);
+  const syncKey = uid => `fincompass.sync.${uid}`;
+  const isDemo = new URLSearchParams(location.search).has('demo');
+  const sessionUser = () => (isDemo ? null : read(SESSION)?.user?.id || null);
+  let owner = sessionUser();
+  let seen = null; // что лежало в хранилище, когда вкладка читала или писала его последний раз
+  let unsaved = false; // браузер не дал записать: свежие данные только в памяти
 
   function load() {
-    if (new URLSearchParams(location.search).has('demo')) return { data: demoData(todayISO()), demo: true, fresh: false };
-    const saved = read(DATA);
-    if (saved && Array.isArray(saved.ops)) return { data: { ...emptyData('BYN'), ...saved }, demo: false, fresh: false };
+    if (isDemo) return { data: demoData(todayISO()), demo: true, fresh: false };
+    seen = raw(dataKey(owner));
+    unsaved = false;
+    const saved = asData(parse(seen));
+    if (saved) return { data: arrange(saved), demo: false, fresh: false };
+    seen = null;
+    if (owner) return { data: emptyData('BYN'), demo: false, fresh: false };
     const old = read(OLD);
-    if (old?.cur || old?.inc?.length || old?.exp?.length || old?.goal?.length) return { data: Money.migrate(old, newId), demo: false, fresh: false };
+    if (old?.cur || old?.inc?.length || old?.exp?.length || old?.goal?.length) {
+      const data = arrange(Money.migrate(old, newId));
+      if (write(GUEST, data)) seen = raw(GUEST); // сразу сохраняем, чтобы номера записей больше не менялись
+      return { data, demo: false, fresh: false };
+    }
     return { data: emptyData('BYN'), demo: false, fresh: true };
+  }
+  /** Перечитать данные вкладки, при желании сменив владельца. */
+  function setOwner(uid) {
+    if (isDemo) return;
+    owner = uid || null;
+    Object.assign(S, load());
+  }
+  function save() {
+    if (S.demo) return true; // пример живёт только в памяти
+    const key = dataKey(owner), now = raw(key);
+    if (now !== seen) {
+      const other = asData(parse(now));
+      if (other) S.data = mergeData(asData(parse(seen)), S.data, other); // успела записать другая вкладка
+      else if (owner && seen && !raw(syncKey(owner))) try { localStorage.setItem(syncKey(owner), seen); } catch { /* нет места */ }
+    }
+    arrange(S.data);
+    unsaved = !write(key, S.data);
+    if (!unsaved) seen = raw(key);
+    window.Cloud?.schedule();
+    return !unsaved;
   }
 
   async function loadRates() {
@@ -98,7 +213,12 @@ const Store = (() => {
   }
 
   return {
-    DATA, load, loadRates,
+    get DATA() { return dataKey(owner); },
+    get owner() { return owner; },
+    get unsaved() { return unsaved; },
+    get stale() { return !isDemo && raw(dataKey(owner)) !== seen; },
+    SESSION, dataKey, syncKey, sessionUser, read, write, drop, asData, setOwner,
+    load, loadRates,
     // Тема и язык: сохранённые, иначе из первой версии (fb3), иначе тёмная и русский.
     prefs: () => {
       const old = read('fb3') || {};
@@ -108,7 +228,7 @@ const Store = (() => {
         ...read(PREFS),
       };
     },
-    save: () => S.demo || write(DATA, S.data), // пример живёт только в памяти
+    save,
     savePrefs: () => write(PREFS, S.prefs),
   };
 })();

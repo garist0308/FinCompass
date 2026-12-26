@@ -110,9 +110,11 @@ function filterOps(ops, f) {
     (!q || found(o)));
   const [by, dir] = (f.sort || 'date-d').split('-');
   const val = o => (by === 'amt' ? Math.abs(convert(o.amt, o.cur, 'BYN', f.rates)) : o.date);
+  // В ops записи идут от старых к новым: при равных датах порядок решает место в списке.
+  const place = new Map(ops.map((o, i) => [o, i]));
   return list.sort((a, b) => {
     const x = val(a), y = val(b);
-    return (x < y ? -1 : x > y ? 1 : 0) * (dir === 'd' ? -1 : 1);
+    return (x < y ? -1 : x > y ? 1 : place.get(a) - place.get(b)) * (dir === 'd' ? -1 : 1);
   });
 }
 
