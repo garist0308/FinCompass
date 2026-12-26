@@ -1,0 +1,22 @@
+name: База не засыпает
+# Бесплатная база Supabase останавливается после недели тишины. Дважды в неделю делаем один лёгкий запрос.
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Проверить вход и базу
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 --max-time 30 -X POST \
+            -H "apikey: $KEY" -H 'Content-Type: application/json' \
+            -d '{"email":"keepalive@example.com","password":"not-a-real-password"}' \
+            "$URL/auth/v1/token?grant_type=password")
+          echo "Ответ: $code"
+          test "$code" = 400
+        env:
+          URL: https://ttwvhkrkoenedrozyigs.supabase.co
+          KEY: sb_publishable_kXjZNpZg-BlJgKqJ71eD8g_FFRD56kH
